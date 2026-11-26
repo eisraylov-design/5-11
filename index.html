@@ -482,7 +482,7 @@ async function startTest(id){
       if(!r.ok){ exitFs(); return viewHome(r.error==='no_test' ? t('nt') : r.error==='no_questions' ? t('noq') : r.error==='not_open' ? t('notOpen') : r.error==='closed' ? t('closedMsg') : t('bad')); }
       S.curTest = id;
       if(r.done){ exitFs(); S.result = r.result; return viewResult(); }
-      S.att = r; S.ans = r.answers || {}; S.idx = 0; S.w5 = false; S.w1 = false;
+      S.att = r; S.ans = r.answers || {}; S.idx = resumeIdx(r); S.w5 = false; S.w1 = false;
       S.qt = r.q_times || {}; S.leaves = r.leaves || 0; S.qCurId = null; S.qStart = Date.now(); guardStart();
       S.deadline = r.deadline ? Date.parse(r.deadline) - (Date.parse(r.server_now) - Date.now()) : Infinity;
       viewTest();
@@ -542,12 +542,19 @@ function paintSel(){
   a.questions.forEach((z,i) => { if(nb[i]) nb[i].classList.toggle('ans', S.ans[z.id]!==undefined); });
   const c = $('#cnt'); if(c) c.textContent = Object.keys(S.ans).length + ' / ' + a.questions.length;
 }
+/* Qayta kirganda turgan savolidan davom etish: serverdagi saqlangan raqam, bo'lmasa — birinchi javobsiz savol */
+function resumeIdx(r){
+  const n = (r.questions||[]).length, ans = r.answers || {};
+  if(Number.isInteger(r.cur) && r.cur > 0 && r.cur < n) return r.cur;
+  if(Object.keys(ans).length){ const i = r.questions.findIndex(z => ans[z.id]===undefined); if(i > 0) return i; }
+  return 0;
+}
 function pick(i){
   const q = S.att.questions[S.idx]; S.ans[q.id] = i; queueSave(); paintSel();
 }
 function queueSave(){
   clearTimeout(S.saveT);
-  S.saveT = setTimeout(() => { if(S.att){ qtFlush(); rpc('student_save', { p_login:S.creds.l, p_password:S.creds.p, p_attempt_id:S.att.attempt_id, p_answers:S.ans, p_times:S.qt }).catch(()=>{}); } }, 500);
+  S.saveT = setTimeout(() => { if(S.att){ qtFlush(); rpc('student_save', { p_login:S.creds.l, p_password:S.creds.p, p_attempt_id:S.att.attempt_id, p_answers:S.ans, p_times:S.qt, p_cur:S.idx }).catch(()=>{}); } }, 400);
 }
 function askFinish(){
   const un = S.att.questions.map((z,i) => S.ans[z.id]===undefined ? i+1 : null).filter(Boolean);
@@ -1048,9 +1055,9 @@ document.addEventListener('click', async e => {
     case 'rv-back': if(S.result && S.curTest===S.rv.id) viewResult(); else viewHome(); break;
     case 'start': startTest(Number(b.dataset.id)); break;
     case 'pick': pick(Number(b.dataset.i)); break;
-    case 'go': S.idx = Number(b.dataset.i); viewTest(); break;
-    case 'prev': if(S.idx>0){ S.idx--; viewTest(); } break;
-    case 'next': if(S.idx < S.att.questions.length-1){ S.idx++; viewTest(); } break;
+    case 'go': S.idx = Number(b.dataset.i); viewTest(); queueSave(); break;
+    case 'prev': if(S.idx>0){ S.idx--; viewTest(); queueSave(); } break;
+    case 'next': if(S.idx < S.att.questions.length-1){ S.idx++; viewTest(); queueSave(); } break;
     case 'finish': askFinish(); break;
     case 'retry-submit': finish(false); break;
     // admin
@@ -1099,8 +1106,8 @@ document.addEventListener('keydown', e => {
   if(!S.att || S.busy || $('.modal') || e.ctrlKey || e.metaKey || e.altKey) return;
   const q = S.att.questions[S.idx], n = S.att.questions.length;
   const cnt = (lang==='uz' ? q.opts_uz : q.opts_kk).length;
-  if(e.key === 'ArrowRight'){ if(S.idx < n-1){ S.idx++; viewTest(); } return; }
-  if(e.key === 'ArrowLeft'){ if(S.idx > 0){ S.idx--; viewTest(); } return; }
+  if(e.key === 'ArrowRight'){ if(S.idx < n-1){ S.idx++; viewTest(); queueSave(); } return; }
+  if(e.key === 'ArrowLeft'){ if(S.idx > 0){ S.idx--; viewTest(); queueSave(); } return; }
   let i = -1;
   if(/^[1-9]$/.test(e.key)) i = Number(e.key) - 1;
   else if(e.key.length === 1) i = 'ABCDEFGH'.indexOf(e.key.toUpperCase());
